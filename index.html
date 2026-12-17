@@ -1278,6 +1278,8 @@ function projSummary(){
   <div class="warnbox"${hemi?"":' style="margin-top:10px"'}>Estimation mécanique à partir des scrutins passés : ce n'est pas un sondage. Les candidatures, alliances et la campagne 2027 peuvent tout changer.</div>
   ${S.target==="leg" ? `<p style="margin-top:12px"><button class="btn" id="neBtn" aria-pressed="${S.ne.on}">${S.ne.on ? "Masquer" : "Voir"} les chances de Nouvelle Énergie</button></p>` : ""}</div>`;
 }
+/* qualifiés (dans l'ordre du 1er tour) de la configuration affichée par la fiche */
+function T1Q(NM,P){ return NM ? NM.qual : P.qual; }
 function projCirco(c){
   const P=project().res[c]; if(!P) return `<div class="card"><h3>${esc(circoName(c))}</h3><p class="empty">Pas assez de données pour cette circonscription.</p></div>`+histCard(c);
   let t2="";
@@ -1287,9 +1289,11 @@ function projCirco(c){
     else {
       const T2=NM?NM.t2:P.t2; const srt=Object.keys(T2).sort((a,b)=>T2[b]-T2[a]);
       const tight = NM ? false : P.margin<0.05;
-      t2=`<div class="eyebrow" style="margin-top:12px">Second tour estimé ${tight?'· <span style="color:var(--warn)">très serré</span>':""}</div>${blocBarsSubset(T2,srt)}
-      ${NM?`<p class="note">${BLOC_NAME[winnerOf(c)]} gagne dans ${pct(mcCirco(c).winP[winnerOf(c)]||0,0)} des ${MC_K} simulations. Scores : configuration la plus fréquente parmi ces victoires (${pct(NM.p,0)} des simulations). Nouvelle Énergie est au second tour dans ${pct(mcCirco(c).pFin.NE||0,0)} des simulations.${NM.qual.length>NM.fin.length?` Désistement supposé : ${NM.qual.filter(b=>!NM.fin.includes(b)).map(b=>BLOC_NAME[b]).join(", ")} (front républicain).`:""}</p>`:""}
-      ${!NM&&P.withdrawn.length?`<p class="note">Désistement supposé : ${P.withdrawn.map(b=>BLOC_NAME[b]).join(", ")} (front républicain).</p>`:""}
+      /* qualifiés absents du 2nd tour (front républicain) : dits tout de suite, pour qu'un duel après désistement ne passe pas pour une erreur */
+      const WD = NM ? NM.qual.filter(b=>!NM.fin.includes(b)) : P.withdrawn;
+      const wdTxt = WD.length ? `<p class="note" style="margin-top:4px"><b>${srt.length===2?"Duel":srt.length===3?"Triangulaire":"Second tour"} après désistement :</b> ${WD.map(b=>BLOC_NAME[b]).join(", ")}, ${WD.length>1?"qualifiés au 1er tour, se retirent":"qualifié(e) au 1er tour, se retire"} (front républicain : l'extrême droite est en tête et ${BLOC_DEF[T1Q(NM,P)[1]]||"la droite"} 2e). Décochez « Front républicain » dans les réglages pour garder ${WD.length>1?"ces candidats":"ce candidat"} au 2nd tour.</p>` : "";
+      t2=`<div class="eyebrow" style="margin-top:12px">Second tour estimé ${tight?'· <span style="color:var(--warn)">très serré</span>':""}</div>${wdTxt}${blocBarsSubset(T2,srt)}
+      ${NM?`<p class="note">${BLOC_NAME[winnerOf(c)]} gagne dans ${pct(mcCirco(c).winP[winnerOf(c)]||0,0)} des ${MC_K} simulations. Scores : configuration la plus fréquente parmi ces victoires (${pct(NM.p,0)} des simulations). Nouvelle Énergie est au second tour dans ${pct(mcCirco(c).pFin.NE||0,0)} des simulations.</p>`:""}
       `; }
   }
   const verdict = isFirst() ? `En tête estimé : <b>${BLOC_NAME[P.lead]}</b>` : `Vainqueur estimé : <b>${BLOC_NAME[winnerOf(c)]}</b>${P.margin!=null&&!nePlaying()?` (écart ${pct(P.margin,1)})`:""}`;
@@ -1309,10 +1313,12 @@ function firstRoundTable(c, P){
   const order=keys.filter(b=>b!=="A"||aEligible(c));
   let qual=order.filter(b=>sh[b]*expIns>=0.125); if(qual.length<2) qual=order.slice(0,2);
   if(T) qual=T.qual;
-  const note=`<p class="note">Qualifié(e) : au moins 12,5 % des inscrits, soit environ ${pct(0.125/expIns,1)} des exprimés avec la participation supposée (${pct(P.partC,0)}) ; à défaut, les deux premiers.${T?` Scores et qualifiés : configuration la plus fréquente parmi les simulations gagnées par ${BLOC_DEF[winnerOf(c)]} (${pct(T.p,0)} des simulations), la même que le second tour ci-dessous.`:""}</p>`;
+  /* qualifiés qui se désistent (front républicain) : même libellé que pour les résultats officiels */
+  const wd = T ? T.qual.filter(b=>!T.fin.includes(b)&&!T.t1win) : S.target==="leg" ? (P.withdrawn||[]) : [];
+  const note=`<p class="note">Qualifié(e) : au moins 12,5 % des inscrits, soit environ ${pct(0.125/expIns,1)} des exprimés avec la participation supposée (${pct(P.partC,0)}) ; à défaut, les deux premiers.${wd.length?" « Désisté(e) » : qualifié(e) mais retiré(e) du 2nd tour (front républicain).":""}${T?` Scores et qualifiés : configuration la plus fréquente parmi les simulations gagnées par ${BLOC_DEF[winnerOf(c)]} (${pct(T.p,0)} des simulations), la même que le second tour ci-dessous.`:""}</p>`;
   /* « Autres » non qualifiable ici : c'est un total de petits candidats, dit comme tel */
   const nm=b=> b==="A"&&!aEligible(c) ? "Autres (total de petits candidats)" : BLOC_NAME[b];
-  return note+`<table class="res"><tbody>${keys.map(b=>`<tr><td><div class="who"><span>${nm(b)}${qual.includes(b)?'<span class="qual">qualifié(e)</span>':""}</span><div class="bar"><i style="width:${((sh[b]||0)*100).toFixed(1)}%;background:${bColor(b)}"></i></div></div></td><td class="v num"><b>${pct(sh[b]||0)}</b></td></tr>`).join("")}</tbody></table>`;
+  return note+`<table class="res"><tbody>${keys.map(b=>`<tr><td><div class="who"><span>${nm(b)}${wd.includes(b)?'<span class="qual d">qualifié(e), désisté(e)</span>':qual.includes(b)?'<span class="qual">qualifié(e)</span>':""}</span><div class="bar"><i style="width:${((sh[b]||0)*100).toFixed(1)}%;background:${bColor(b)}"></i></div></div></td><td class="v num"><b>${pct(sh[b]||0)}</b></td></tr>`).join("")}</tbody></table>`;
 }
 function blocBarsSubset(sh, keys){
   return `<table class="res"><tbody>${keys.map(b=>`<tr><td><div class="who"><span>${BLOC_NAME[b]}</span><div class="bar"><i style="width:${(sh[b]*100).toFixed(1)}%;background:${bColor(b)}"></i></div></div></td><td class="v num"><b>${pct(sh[b])}</b></td></tr>`).join("")}</tbody></table>`;
