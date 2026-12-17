@@ -202,17 +202,22 @@ footer{margin-top:44px;background:var(--surface);border-top:1px solid var(--line
 footer .wrap{padding-block:18px 28px}
 footer a{color:var(--accent)}
 @media (prefers-reduced-motion:reduce){*{transition:none!important}}
-/* Bandeau cookies (mesure d'audience Google Analytics, chargée seulement après accord) */
-.cmp{position:fixed;left:12px;right:12px;bottom:12px;z-index:1000;max-width:620px;margin:0 auto;background:var(--surface);color:var(--ink);border:1px solid var(--line);border-radius:12px;box-shadow:0 10px 32px rgb(3 34 76 / .28);padding:16px 18px;font-size:13.5px;line-height:1.45}
+/* Popup cookies (mesure d'audience Google Analytics, chargée seulement après accord) */
+.cmp{position:fixed;inset:0;z-index:1000;display:flex;align-items:center;justify-content:center;padding:16px;background:rgb(3 34 76 / .45)}
 .cmp[hidden]{display:none}
-.cmp h2{margin:0 0 6px;font-size:15px}
-.cmp p{margin:0 0 12px;color:var(--muted)}
-.cmp a{color:var(--accent)}
+.cmp-card{position:relative;background:var(--surface);color:var(--ink);border-radius:18px;box-shadow:0 18px 50px rgb(3 34 76 / .35);padding:26px 24px 20px;max-width:430px;width:100%;text-align:center;font-size:14px;line-height:1.5;animation:cmpIn .35s cubic-bezier(.2,1.4,.4,1)}
+.cmp-cookie{font-size:56px;line-height:1;display:inline-block;margin-bottom:6px;animation:cmpWiggle 2.4s ease-in-out .4s infinite}
+.cmp h2{margin:0 0 8px;font-size:21px;font-family:Archivo,system-ui,sans-serif;font-weight:800}
+.cmp p{margin:0 0 16px;font-size:13px}
 .cmp-actions{display:flex;gap:10px;flex-wrap:wrap}
-.cmp-actions button{flex:1 1 140px;border-radius:8px;padding:9px 14px;font:inherit;font-weight:700;cursor:pointer;border:2px solid var(--accent)}
+.cmp-actions button{flex:1 1 150px;border-radius:999px;padding:11px 16px;font:inherit;font-weight:700;cursor:pointer;border:2px solid var(--accent)}
 #cmpNo{background:var(--surface);color:var(--accent)}
 #cmpYes{background:var(--accent);color:#fff}
+.cmp-card:focus{outline:none}
 .cmp-actions button:focus-visible{outline:3px solid var(--band);outline-offset:2px}
+@keyframes cmpIn{from{opacity:0;transform:translateY(24px) scale(.92)}to{opacity:1;transform:none}}
+@keyframes cmpWiggle{0%,70%,100%{transform:rotate(0)}76%{transform:rotate(-14deg)}84%{transform:rotate(12deg)}92%{transform:rotate(-6deg)}}
+@media (prefers-reduced-motion:reduce){.cmp-card,.cmp-cookie{animation:none}}
 .cmp-manage{background:none;border:0;padding:0;margin-top:8px;color:var(--accent);text-decoration:underline;cursor:pointer;font:inherit}
 </style>
 </head>
@@ -263,10 +268,13 @@ footer a{color:var(--accent)}
 
 </main>
 <footer><div class="wrap"><div id="footer"></div><button type="button" class="cmp-manage" id="cmpManage">Gérer les cookies</button></div></footer>
-<div class="cmp" id="cmp" role="dialog" aria-labelledby="cmpTitle" aria-describedby="cmpText" hidden>
-  <h2 id="cmpTitle">Cookies de mesure d'audience</h2>
-  <p id="cmpText">Avec votre accord, nous utilisons Google Analytics pour compter les visites et savoir quelles pages sont consultées. Ces cookies sont déposés par Google (données pouvant être transférées hors de l'Union européenne) et conservés 13 mois au plus. Refuser n'empêche pas d'utiliser la carte. Vous pouvez changer d'avis à tout moment avec le lien « Gérer les cookies » en bas de page.</p>
-  <div class="cmp-actions"><button type="button" id="cmpNo">Tout refuser</button><button type="button" id="cmpYes">Tout accepter</button></div>
+<div class="cmp" id="cmp" role="dialog" aria-modal="true" aria-labelledby="cmpTitle" aria-describedby="cmpText" hidden>
+  <div class="cmp-card" tabindex="-1">
+    <span class="cmp-cookie" aria-hidden="true">🍪</span>
+    <h2 id="cmpTitle">Coucou, nous c'est les cookies !</h2>
+    <p id="cmpText">On voudrait juste compter les visiteurs de la carte avec Google Analytics. Pas de pub, pas de pistage pour vous vendre quoi que ce soit. Et si vous dites non, aucune rancune : la carte marche exactement pareil. Vous pourrez changer d'avis via « Gérer les cookies » en bas de page.</p>
+    <div class="cmp-actions"><button type="button" id="cmpNo">Non merci</button><button type="button" id="cmpYes">Allez, servez-vous</button></div>
+  </div>
 </div>
 
 <script src="https://cdnjs.cloudflare.com/ajax/libs/d3/7.8.5/d3.min.js"></script>
@@ -1648,11 +1656,11 @@ loadAdherents().then(()=>{ neCache=null; render(); });
       doms.forEach(function(d){ document.cookie=n+"=; expires=Thu, 01 Jan 1970 00:00:00 GMT; path=/"+(d?"; domain="+d:""); });
     });
   }
-  function show(){ box.hidden=false; }
+  function show(){ box.hidden=false; box.querySelector(".cmp-card").focus({preventScroll:true}); }
   function hide(){ box.hidden=true; }
   document.getElementById("cmpYes").addEventListener("click", function(){ save("yes"); hide(); loadGA(); });
   document.getElementById("cmpNo").addEventListener("click", function(){ var was=loaded; save("no"); hide(); stopGA(); if(was) location.reload(); });
-  document.getElementById("cmpManage").addEventListener("click", function(){ show(); document.getElementById("cmpNo").focus(); });
+  document.getElementById("cmpManage").addEventListener("click", show);
   var c=read(); if(c==="yes") loadGA(); else if(c==="no") stopGA(); else show();
 })();
 </script>
