@@ -734,7 +734,7 @@ function neCard(){
   const pctF=x=>(+x).toFixed(1)+" %", intPct=x=>x+" %";
   return `<div class="card"><div class="eyebrow">Nouvelle Énergie · hypothèses modifiables</div><h3>Où Nouvelle Énergie peut-elle se qualifier et gagner ?</h3>
   <div class="keys">${keys}</div>
-  <div class="tabs" role="group" aria-label="Affichage Nouvelle Énergie" style="margin:12px 0 0">${vbtn("q","Qualification 1er tour")}${vbtn("w","Victoire au 2nd tour")}</div>
+  ${S.ne.on?`<div class="tabs" role="group" aria-label="Couleur de la carte des chances de Nouvelle Énergie" style="margin:12px 0 0">${vbtn("q","Qualification 1er tour")}${vbtn("w","Victoire au 2nd tour")}</div>`:""}
   <p style="margin:12px 0 0"><label><input type="checkbox" id="neAccord" ${S.ne.accord?"checked":""}> Accord national LR–NE : un seul candidat à droite (NE préférée), LR ne présente pas de candidat</label></p>
   <div style="display:flex;flex-wrap:wrap;gap:10px 28px;align-items:center;margin:12px 0 0">
     <div class="ynq" style="display:flex;flex-wrap:wrap;gap:8px;align-items:center"><span class="eyebrow" style="display:inline">NE passe au 2nd tour de la présidentielle ?</span>${yn("neq",S.ne.pres2)}</div>
