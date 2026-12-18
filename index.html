@@ -369,10 +369,10 @@ const esc = s => String(s).replace(/[&<>"]/g, ch => ({"&":"&amp;","<":"&lt;",">"
 const isFirst = () => S.target==="pres" || S.target==="leg1";
 const S = { mode:"res", el:"leg24_t2", color:"lead", view:{type:"france"}, circo:null, target:"leg",
   weights:{leg17_t1:.15, leg22_t1:.2, eu24:.25, leg24_t1:.4},
-  nat:null, part:.667, front:true, bast:1,
+  nat:null, part:.667, front:true, bast:1, duel:"none", ru:null,
   /* Nouvelle Énergie (hypothèses modifiables) : share = score national au 1er tour, sd = incertitude locale,
      k = part des voix restantes reportée sur NE au 2nd tour, win = NE gagne la présidentielle (prime aux législatives) */
-  ne:{on:false, view:"q", accord:false, all:true, share:.18, sd:.03, k:.35, win:false, pres2:false, pw:"", pwFirst:true},
+  ne:{on:false, view:"q", accord:true, all:true, share:.18, sd:.03, k:.35, win:false, pres2:false, pw:"", pwFirst:true},
   transfer:(()=>{ const T={}; const oldG={C:.35,D:.30,ED:.06,A:.30}, toG={C:.35,D:.10,ED:.05,A:.25};
     for(const f of LEFT){ T[f]={C:oldG.C,D:oldG.D,ED:oldG.ED,A:oldG.A}; LEFT.forEach(t=>{ if(t!==f) T[f][t]=.5; }); }
     T.C={D:.60,ED:.15,A:.30}; T.D={C:.40,ED:.40,A:.30}; T.ED={C:.10,D:.50,A:.30}; T.A={C:.15,D:.25,ED:.25};
@@ -438,11 +438,28 @@ function trH(c, from, to){
   const t=histTilt(c); return to==="D" ? x*(1+t) : LEFT.includes(to) ? x*(1-t) : x;
 }
 
+/* Front républicain (version neutre, règle de Geo du 18 déc. 2026) : si le RN est 1er ou 2e et qu'il y a au moins 3 qualifiés,
+   - face à la droite (LR ou NE) 1re ou 2e : les autres qualifiés de gauche et du centre se retirent pour la soutenir ;
+   - face à la gauche ou au centre 1er ou 2e : les autres qualifiés de gauche et du centre se retirent aussi ; la droite ne se retire pas.
+   qual : qualifiés dans l'ordre du 1er tour. Renvoie les blocs qui se désistent. */
+function frontWd(qual){
+  if(!S.front || qual.length<3) return [];
+  const top=qual.slice(0,2); if(!top.includes("ED")) return [];
+  const o=top[0]==="ED"?top[1]:top[0], barr=b=>LEFT.includes(b)||b==="C";
+  if(o==="D"||o==="NE"||barr(o)) return qual.slice(2).filter(barr);
+  return [];
+}
+const frontAlly = qual => { const top=qual.slice(0,2); return top[0]==="ED"?top[1]:top[0]; };
 /* ---------- données dérivées ---------- */
 function rec(el, c){ return D.elections[el].results[c]; }
-function blocShares(r, exclNC=true){
+/* Version neutre : partage local des voix d'union de la gauche (NUPES 2022, NFP 2024) selon le député sortant
+   (groupe à l'Assemblée, datan.fr) : socialiste → 15 % LFI-écologistes / 85 % PS ; LFI, écologiste ou GDR → 85 / 15 ;
+   ailleurs, partage national UNION_SPLIT. Le rapport de force national reste celui du sondage (recalage). */
+function unionSplitAt(c){ const g=c&&typeof GRP!=="undefined"?GRP[c]:null;
+  return g==="SOC" ? {EG:.15, PS:.85} : (g==="LFI-NFP"||g==="ECOS"||g==="GDR") ? {EG:.85, PS:.15} : UNION_SPLIT; }
+function blocShares(r, exclNC=true, c=null){
   const t={}; BLOCS.forEach(b=>t[b]=0); let s=0;
-  for (const [n,,v] of r.c){ const b=blocOf(n); if(b==="NC" && exclNC) continue; const bb=b==="NC"?"A":b; for(const k in partsOf(bb)) t[k]+=v*partsOf(bb)[k]; s+=v; }
+  for (const [n,,v] of r.c){ const b=blocOf(n); if(b==="NC" && exclNC) continue; const bb=b==="NC"?"A":b; const pp=bb==="U"&&c?unionSplitAt(c):partsOf(bb); for(const k in pp) t[k]+=v*pp[k]; s+=v; }
   if(!s) return null; for(const b in t) t[b]/=s; return t;
 }
 /* Député(e)s élu(e)s sous une étiquette « divers », « régionaliste » ou « extrême droite » :
@@ -488,7 +505,7 @@ function baseShares(){
   for(const c in D.circos){
     const acc={}; BLOCS.forEach(b=>acc[b]=0); let w=0;
     for(const el of PROJ_ELS){ const wt=S.weights[el]; if(!wt) continue; const r=rec(el,c); if(!r) continue;
-      const sh=blocShares(r); if(!sh) continue; for(const b of BLOCS) acc[b]+=wt*sh[b]; w+=wt; }
+      const sh=blocShares(r,true,c); if(!sh) continue; for(const b of BLOCS) acc[b]+=wt*sh[b]; w+=wt; }
     if(w){ for(const b of BLOCS) acc[b]/=w; out[c]=acc; }
   }
   return out;
@@ -552,10 +569,7 @@ function project(){
     let t1win=null;
     if(p[order[0]]>0.5 && p[order[0]]*expIns>=0.25) t1win=order[0];
     let finalists=[...qual], withdrawn=[];
-    const leftF=finalists.filter(b=>LEFT.includes(b));
-    if(S.front && order[0]==="ED" && (order[1]==="D"||order[1]==="NE") && finalists.includes(order[1]) && leftF.length && finalists.length>=3){
-      withdrawn=leftF; finalists=finalists.filter(b=>!LEFT.includes(b));
-    }
+    withdrawn=frontWd(qual); finalists=finalists.filter(b=>!withdrawn.includes(b));
     let t2=null, winner=t1win, margin=null;
     if(!t1win){
       t2={}; finalists.forEach(b=>t2[b]=p[b]);
@@ -585,6 +599,36 @@ const NE_M=400, NE_F=.7;
    30,9 % → PS, EELV, PRG, DVG 39,9 % (+9) ; 2007 droite (Sarkozy, Villiers, Nihous) 34,6 % → majorité présidentielle 45,6 % (+11) ;
    2022 Macron réélu 27,9 % → Ensemble 25,8 % (−2). Retenu : +8 points (niveau de 2017) pour un premier mandat, 0 pour une réélection. */
 const PW_PTS=.08;
+/* Version neutre : finaliste battu du duel de la présidentielle, aucun bonus (choix de Geo, 18 déc. 2026 : en 2012, 2017 et 2022,
+   le finaliste n'a jamais gagné de points entre la présidentielle et les législatives) */
+const RU_PTS=0;
+/* Version neutre : duel du 2nd tour de la présidentielle (menu). Le vainqueur des sondages du duel reçoit la prime au vainqueur
+   (PW_PTS, premier mandat) ; le finaliste battu n'a pas de bonus (RU_PTS = 0).
+   Sondages de décembre 2026 (fin de terrain, règle : mois en cours, ou depuis le début du mois précédent s'il y a moins de 3 sondages), Wikipédia « Liste de sondages sur l'élection
+   présidentielle française de 2027 », section second tour, consultée le 18 décembre 2026. 2026. [fin de terrain, institut, score A, score B] */
+const DUELS={
+  nr:{label:"Lisnard – Le Pen", a:["NE","David Lisnard"], b:["ED","Marine Le Pen"], polls:[["2026-12-16", "Ifop", 49.0, 51.0],["2026-12-15", "OpinionWay", 51.0, 49.0],["2026-12-15", "YouGov", 47.0, 53.0],["2026-12-11", "Elabe", 50.5, 49.5],["2026-12-09", "Ifop", 50.0, 50.0],["2026-12-03", "Odoxa", 53.0, 47.0],["2026-12-03", "Harris", 50.0, 50.0]]},
+  cr:{label:"Philippe – Le Pen", a:["C","Édouard Philippe"], b:["ED","Marine Le Pen"], polls:[["2026-12-16", "Ifop", 43.0, 57.0],["2026-12-15", "YouGov", 42.0, 58.0],["2026-12-11", "Elabe", 44.0, 56.0],["2026-12-09", "Ifop", 43.0, 57.0],["2026-12-03", "Odoxa", 46.5, 53.5]]},
+  gr:{label:"Mélenchon (LFI) – Le Pen", a:["EG","Jean-Luc Mélenchon"], b:["ED","Marine Le Pen"], polls:[["2026-12-16", "Ifop", 34.0, 66.0],["2026-12-15", "OpinionWay", 32.0, 68.0],["2026-12-15", "YouGov", 33.0, 67.0],["2026-12-11", "Elabe", 32.5, 67.5],["2026-12-09", "Ifop", 33.0, 67.0],["2026-12-03", "Odoxa", 36.0, 64.0],["2026-12-03", "Harris", 31.0, 69.0]]}
+};
+function duelRes(id){ const X=DUELS[id]; if(!X||!X.polls.length) return null;
+  const A=X.polls.reduce((s,p)=>s+p[2],0)/X.polls.length, B=X.polls.reduce((s,p)=>s+p[3],0)/X.polls.length;
+  if(Math.abs(A-B)<1e-9) return {X,A,B,w:null,l:null};
+  return A>B ? {X,A,B,w:X.a[0],l:X.b[0],wn:X.a[1],ln:X.b[1]} : {X,A,B,w:X.b[0],l:X.a[0],wn:X.b[1],ln:X.a[1]}; }
+const fr1 = x => x.toLocaleString("fr-FR",{maximumFractionDigits:1});
+const DUEL_SRC="Wikipédia, sondages de décembre 2026";
+function duelBox(){
+  const opts=[["none","Aucun duel (pas de bonus)"],...Object.entries(DUELS).map(([k,X])=>[k,X.label])];
+  const R=duelRes(S.duel);
+  const info = !R ? `<p class="note">Aucun bonus : les législatives suivent seulement le rapport de force du 1er tour.</p>`
+    : R.w ? `<p class="note">Moyenne de ${R.X.polls.length} sondage${R.X.polls.length>1?"s":""} (${DUEL_SRC} : ${R.X.polls.map(p=>p[1]+" "+new Date(p[0]).toLocaleDateString("fr-FR",{day:"numeric",month:"short"})).join(", ")}) : ${R.X.a[1]} ${fr1(R.A)} %, ${R.X.b[1]} ${fr1(R.B)} %.
+       Vainqueur attendu : ${R.wn}, d'où +${PW_PTS*100} points pour ${BLOC_DEF[R.w]} au 1er tour des législatives (comme le camp d'Emmanuel Macron en 2017).
+       Finaliste battu(e) : ${R.ln}, sans bonus (en 2012, 2017 et 2022, le finaliste n'a jamais gagné de points aux législatives).</p>`
+    : `<p class="note">Égalité parfaite dans les sondages : pas de vainqueur, pas de bonus.</p>`;
+  return `<div style="margin-top:12px"><label class="eyebrow" for="duelSel" style="display:block;margin-bottom:6px">Second tour de la présidentielle</label>
+    <select id="duelSel">${opts.map(([k,l])=>`<option value="${k}"${S.duel===k?" selected":""}>${l}</option>`).join("")}</select>${info}</div>`;
+}
+
 /* NE au 2nd tour de la présidentielle sans la gagner : son score aux législatives est multiplié par 1 + NE_PRIME2.
    Si NE gagne, c'est la prime au vainqueur (PW_PTS) qui s'applique, comme pour les autres blocs. */
 const NE_PRIME2=.05;
@@ -622,6 +666,13 @@ function lrPresentIn(c){
   const top=BLOCS.filter(b=>b!=="A").sort((a,b)=>sh[b]-sh[a]).slice(0,3);
   return top.includes("ED") && top.includes("D");
 }
+/* Version neutre : circonscriptions où LR a eu un député élu ou un candidat au 2nd tour aux législatives 2024.
+   Avec l'accord national LR–NE, le candidat unique de la droite y est LR (et non NE). */
+const lrStrongCache={};
+function lrStrong(c){ if(c in lrStrongCache) return lrStrongCache[c]; let ok=false;
+  for(const el of ["leg24_t1","leg24_t2"]){ const r=D.elections[el].results[c]; if(!r) continue;
+    for(const x of r.c) if(x[0]==="LR" && (x[3]===1 || el==="leg24_t2")){ ok=true; break; } }
+  return lrStrongCache[c]=ok; }
 function trMC(from,to,c){
   if(to==="NE") return trH(c,from,"D");
   if(from==="NE") return S.transfer.D?.[to]||0;
@@ -652,12 +703,19 @@ function neMix(c, noPrime){
       const nw=Math.min(.9-keepNE,old*f);
       if(rest>0){ const g=(1-keepNE-nw)/rest; for(const b in m) if(b!==w && b!=="NE") m[b]*=g; } m[w]=nw; }
   }
-  return {m, lrHere};
+  /* finaliste battu du duel : +RU_PTS points au national, répartis au prorata de sa force locale, pris aux autres blocs
+     (jamais à NE, sauf si NE est elle-même finaliste) */
+  if(!noPrime && RU_PTS>0 && S.ru && (S.ru!=="D"||lrHere)){ const r=S.ru, W=preEff()[r]||0;
+    if(W>1e-4){ const f=Math.min(4,(W+RU_PTS)/W), old=m[r]||0, keepNE=r!=="NE"?(m.NE||0):0, rest=1-old-keepNE, nw=Math.min(.9-keepNE,old*f);
+      if(rest>0){ const g=(1-keepNE-nw)/rest; for(const b in m) if(b!==r && b!=="NE") m[b]*=g; } m[r]=nw; } }
+  /* accord LR–NE dans une circonscription LR de 2024 : le candidat unique est LR, avec le score qu'aurait eu le candidat commun */
+  if(S.ne.accord && lrStrong(c)){ m.D=(m.D||0)+(m.NE||0); m.NE=0; return {m, lrHere:true, neHere:false}; }
+  return {m, lrHere, neHere:true};
 }
 /* rapport de force sans la prime (sert à la calculer) */
 let preCache=null, preKey="";
 function preEff(){
-  const PR=project(), key=projKey+JSON.stringify(S.ne);
+  const PR=project(), key=projKey+JSON.stringify(S.ne)+S.ru;
   if(preCache && key===preKey) return preCache;
   const t={EG:0,PS:0,C:0,D:0,ED:0,A:0,NE:0}; let W=0;
   for(const c in PR.res){ const r=rec("leg24_t1",c), w=r?r.e:1, {m}=neMix(c,true); for(const b in t) t[b]+=(m[b]||0)*w; W+=w; }
@@ -670,7 +728,7 @@ function preEff(){
    des législatives 2024 (comme natOf). NE y a sa part, retirée à la droite puis au centre et à l'extrême droite. */
 let effCache=null, effKey="";
 function effNat(){
-  const PR=project(), key=projKey+JSON.stringify(S.ne);
+  const PR=project(), key=projKey+JSON.stringify(S.ne)+S.ru;
   if(effCache && key===effKey) return effCache;
   const t={EG:0,PS:0,C:0,D:0,ED:0,A:0,NE:0}; let W=0;
   for(const c in PR.res){ const r=rec("leg24_t1",c), w=r?r.e:1, {m}=neMix(c); for(const b in t) t[b]+=(m[b]||0)*w; W+=w; }
@@ -679,12 +737,12 @@ function effNat(){
 }
 function mcCirco(c){
   const PR=project(), P=PR.res[c], tgt=PR.tgt;
-  const key=projKey+JSON.stringify(S.ne);
+  const key=projKey+JSON.stringify(S.ne)+S.ru;
   if(mcKey!==key){ mcCache={}; mcKey=key; }
   if(mcCache[c]) return mcCache[c];
   const p=P.p, expIns=P.partC*0.97;
-  const {m, lrHere}=neMix(c);
-  const present=["EG","PS","C","ED","A","NE"].concat(lrHere?["D"]:[]);
+  const {m, lrHere, neHere}=neMix(c);
+  const present=["EG","PS","C","ED","A"].concat(neHere?["NE"]:[]).concat(lrHere?["D"]:[]);
   let seed=7; for(const ch of c) seed=(seed*31+ch.charCodeAt(0))|0;
   const R=rng32(seed);
   /* incertitude des blocs : 2 points, × 0,85 (circonscription stable) à 1,15 (4 changements de camp depuis 2007) avec HIST_W = 50 % */
@@ -707,7 +765,7 @@ function mcCirco(c){
     else {
       let fin=[...qual];
       const leftF=fin.filter(b=>LEFT.includes(b));
-      if(S.front && order[0]==="ED" && (order[1]==="D"||order[1]==="NE") && fin.includes(order[1]) && leftF.length && fin.length>=3){ fin=fin.filter(b=>!LEFT.includes(b)); }
+      { const wd=frontWd(qual); if(wd.length) fin=fin.filter(b=>!wd.includes(b)); }
       const t2={}; fin.forEach(f=>t2[f]=v[f]);
       present.forEach(b=>{ if(fin.includes(b)) return;
         const rates=fin.map(f=>trMC(b,f,c)); const sum=rates.reduce((a,x)=>a+x,0);
@@ -739,7 +797,7 @@ function mcCirco(c){
 /* Probabilités Nouvelle Énergie par circonscription (carte et tableau) */
 let neCache=null, neKey="";
 function neProject(){
-  const key=JSON.stringify(S.ne)+projKey;
+  const key=JSON.stringify(S.ne)+projKey+S.ru;
   if(neCache && key===neKey) return neCache;
   const res={}, mx={q:0,w:0}; let sc=0, sq=0, sw=0;
   for(const c in project().res){
@@ -761,8 +819,7 @@ function neWins(c){ return nePlaying() && winnerOf(c)==="NE"; }
 function shownBloc(c){ const P=project().res[c]; if(!P) return null; return isFirst() ? P.lead : winnerOf(c); }
 function neLine(c){
   if(!nePlaying()) return "";
-  const M=mcCirco(c);
-  return `<p class="note">Nouvelle Énergie : ${pct(M.pq,0)} de chances de se qualifier au 1er tour, ${pct(M.pw,0)} de gagner au 2nd tour (${MC_K} simulations).</p>`;
+  return "";   /* version neutre : pas de ligne propre à Nouvelle Énergie */
 }
 function neCard(){
   const N=neProject(), sc=scope();
@@ -962,6 +1019,10 @@ function areaFeature(){
   return null;
 }
 function render(){
+  /* version neutre : pas de carte des chances de NE ni d'hypothèses sur la présidentielle */
+  S.ne.on=false; S.ne.accord=true; S.ne.pwFirst=true;
+  S.duel="none";   /* menu des duels retiré à la demande de Geo (18 déc. 2026) : pas de prime de présidentielle */
+  { const R=duelRes(S.duel); S.ne.pw=R&&R.w?R.w:""; S.ne.win=!!(R&&R.w==="NE"); S.ne.pres2=!!(R&&R.w==="NE"); S.ru=R&&R.l?R.l:null; }
   gMap.interrupt().attr("transform",null).attr("opacity",null);
   hideTip();
   const v=S.view;
@@ -1065,7 +1126,7 @@ function renderCrumbs(){
     else nav.insertAdjacentHTML("beforeend",`<span>${esc(t)}</span>`);
   });
   $("#title").textContent = S.circo ? circoName(S.circo) : sc.name;
-  $("#mapTitle").textContent = S.mode==="proj" ? (S.target==="pres" ? "Présidentielle 2027 : simulation" : S.target==="leg1" ? "Législatives 2027 : bloc en tête au 1er tour" : (S.ne.on ? (S.ne.accord ? "Accord national, NE unique : " : "Nouvelle Énergie : ") + (S.ne.view==="w" ? "victoire au 2nd tour" : "qualification au 1er tour") : "Législatives 2027 : simulation avec Nouvelle Énergie")) : D.elections[S.el].label;
+  $("#mapTitle").textContent = S.mode==="proj" ? (S.target==="pres" ? "Présidentielle 2027 : simulation" : S.target==="leg1" ? "Législatives 2027 : bloc en tête au 1er tour" : (S.ne.on ? (S.ne.accord ? "Accord national, NE unique : " : "Nouvelle Énergie : ") + (S.ne.view==="w" ? "victoire au 2nd tour" : "qualification au 1er tour") : "Législatives 2027 : simulation")) : D.elections[S.el].label;
   renderEssentials();
 }
 function circoShort(c){ const m=D.circos[c]; if(SHORT_OM[c]) return SHORT_OM[c]; return m.region==="Français de l'étranger" ? `${m.num}e circonscription des Français de l'étranger` : `${m.num===1?"1re":m.num+"e"} circonscription`; }
@@ -1139,7 +1200,7 @@ function renderEssentials(){
     const top=Object.entries(cnt).filter(([b])=>BLOCS.includes(b)||b==="NE").sort((a,b)=>b[1]-a[1]); const n=codes.length;
     let lead;
     if(S.circo){ const P=R[S.circo]; lead = P ? (isFirst() ? `Selon la simulation, ${BLOC_DEF[P.lead]} arriverait en tête au 1er tour ${S.target==="pres"?"de la présidentielle":"des législatives"} avec ${pct(P.p[P.lead])} des voix.` : (neWins(S.circo) ? `Selon la simulation, Nouvelle Énergie remporterait ce siège.` : `Selon la simulation, ${BLOC_DEF[winnerOf(S.circo)]} remporterait ce siège${(nePlaying()?mcCirco(S.circo).top?.t1win:P.t1win)?" dès le 1er tour":""}.`)) : "Pas assez de données pour simuler cette circonscription."; }
-    else lead = top.length ? (isFirst() ? `Selon la simulation, ${BLOC_DEF[top[0][0]]} arriverait en tête au 1er tour ${S.target==="pres"?"de la présidentielle":"des législatives"} dans ${top[0][1]} circonscriptions sur ${n}.` : `Selon la simulation, ${BLOC_DEF[top[0][0]]} remporterait ${plural(top[0][1],"siège")} sur ${n}${top[1]?`, devant ${BLOC_DEF[top[1][0]]} (${top[1][1]})`:""}.`) : "";
+    else lead = top.length ? (isFirst() ? `Selon la simulation, ${BLOC_DEF[top[0][0]]} arriverait en tête au 1er tour ${S.target==="pres"?"de la présidentielle":"des législatives"} dans ${top[0][1]} circonscriptions sur ${n}.` : `Selon la simulation, ${BLOC_DEF[top[0][0]]} remporterait ${plural(top[0][1],"siège")} sur ${n}${top[1]?`, devant ${BLOC_DEF[top[1][0]]} (${top[1][1]})`:""}.${(()=>{ const ps=Object.entries(partySeats(codes)).sort((a,b)=>b[1]-a[1]); return ps.length?` Premier parti : ${SEAT_P[ps[0][0]][0]} (${ps[0][1]}).`:""; })()}`) : "";
     let keys = [];   /* les chiffres par bloc sont dans l'hémicycle ou la barre de la fiche */
     /* Nouvelle Énergie : suit les hypothèses réglées dans le cadre à droite */
     const NEC="#006BC4"; let neLead="";
@@ -1153,7 +1214,7 @@ function renderEssentials(){
         neLead=""; }
     }
     const hemi = !S.circo && !isFirst();
-    const groups = hemi ? Object.entries(cnt).filter(([b])=>BLOCS.includes(b)||b==="NE").map(([b,k])=>({label:BLOC_NAME[b],k,b,pos:HEMI_POS[b],color:b==="NE"?NEC:bColor(b)})) : [];
+    const groups = hemi ? Object.entries(partySeats(codes)).map(([p,k])=>({label:SEAT_P[p][0],k,b:p,pos:SEAT_P[p][2],color:SEAT_P[p][1]})) : [];
     box.innerHTML=`<div class="eyebrow">${esc($("#mapTitle").textContent)}</div><p class="lead">${esc(lead)}${esc(neLead)} C'est une estimation mécanique à partir des scrutins passés, pas un sondage : les hypothèses se règlent dans « Réglages de la simulation ».</p>${hemi ? hemicycle(groups,{note:nePlaying()?"Dans chaque circonscription, le bloc qui gagne le plus souvent dans les simulations.":"Vainqueur estimé dans chaque circonscription."}) : keys.length?keyCards(keys):""}`;
     return;
   }
@@ -1254,7 +1315,7 @@ function blocBars(sh, compare, qualSet){
 
 function renderPanel(){
   const P=$("#panel");
-  if(S.mode==="proj"){ P.innerHTML = projSummary() + (S.target==="leg" ? neCard() : "") + (S.circo ? projCirco(S.circo) : "") + `<div class="card"><details class="fold" ${fold("reglages")}><summary>Réglages de la simulation</summary>${projSettings()}</details></div>`; bindProj(); return; }
+  if(S.mode==="proj"){ P.innerHTML = projSummary() + (S.circo ? projCirco(S.circo) : "") + `<div class="card"><details class="fold" ${fold("reglages")}><summary>Réglages de la simulation</summary>${projSettings()}</details></div>`; bindProj(); return; }
   if(!S.circo){ P.innerHTML = scopeCard(); return; }
   const c=S.circo, el=S.el, E=D.elections[el];
   let r=rec(el,c), msg="";
@@ -1303,6 +1364,29 @@ function scopeCard(){
 /* projection : panneaux */
 /* Sièges attendus par groupe. Si NE a une probabilité pw de gagner une circonscription, ce siège lui revient
    et est retiré au bloc qui le gagnerait sans elle. Arrondi au plus grand reste : le total fait toujours le nombre de circonscriptions. */
+const GRP={"3304":"SOC","9106":"SOC","6403":"LIOT","9408":"DR","1901":"SOC","5921":"LIOT","1502":"DR","5001":"DR","7302":"DR","5303":"LIOT","5905":"EPR","4301":"DR","7205":"DEM","5915":"LIOT","7607":"HOR","0609":"DR","2502":"ECOS","0803":"LIOT","8504":"NI","0101":"DR","0601":"UDR","1501":"DR","2804":"DEM","3305":"SOC","3506":"HOR","3902":"DR","5301":"SOC","7202":"SOC","7608":"GDR","7902":"ECOS","0701":"SOC","3306":"SOC","3503":"SOC","3507":"DR","3803":"LFI-NFP","3804":"SOC","9206":"EPR","9203":"DR","7502":"DR","8101":"NI","9311":"ECOS","1802":"GDR","2A01":"HOR","3401":"ECOS","3403":"SOC","3704":"SOC","4302":"DR","4410":"NI","5003":"EPR","5405":"SOC","5604":"LIOT","6302":"SOC","6405":"SOC","6707":"DR","7404":"DR","7711":"SOC","7508":"ECOS","97204":"LFI-NFP","7505":"ECOS","2205":"EPR","2505":"DR","2803":"LIOT","3108":"SOC","5404":"DR","6805":"EPR","8403":"RN","7703":"DR","2802":"DR","97102":"SOC","97401":"SOC","4902":"NI","6801":"EPR","6101":"SOC","9401":"HOR","5910":"EPR","0202":"DR","1406":"EPR","7501":"EPR","0103":"EPR","0607":"DR","1201":"EPR","0703":"DR","0802":"DR","1404":"DEM","1405":"HOR","1602":"EPR","1801":"EPR","2B01":"LIOT","1902":"DR","2A02":"LIOT","2905":"EPR","2801":"EPR","2901":"EPR","2903":"EPR","2904":"EPR","3002":"RN","3201":"EPR","3103":"EPR","3105":"HOR","2907":"EPR","2908":"DEM","3303":"LFI-NFP","3308":"EPR","3309":"DEM","3505":"HOR","3601":"HOR","3702":"EPR","3705":"DEM","3901":"EPR","4001":"DEM","4002":"EPR","4003":"SOC","4101":"DEM","4204":"DR","4701":"EPR","4407":"DEM","4506":"DEM","4601":"NI","4904":"HOR","4905":"EPR","4906":"EPR","5002":"EPR","5104":"HOR","5302":"DEM","5602":"DEM","5603":"EPR","5606":"EPR","5701":"SOC","5702":"EPR","5704":"DR","5902":"LFI-NFP","5904":"EPR","5919":"RN","5906":"HOR","5709":"HOR","5801":"DEM","6211":"RN","6201":"RN","6401":"DEM","6402":"DEM","6212":"RN","9304":"GDR","9306":"LFI-NFP","9410":"LFI-NFP","9510":"LFI-NFP","97101":"LIOT","97103":"LIOT","97201":"SOC","09910":"EPR","09911":"EPR","97405":"LFI-NFP","98702":"LIOT","09904":"EPR","09907":"DEM","9301":"LFI-NFP","9307":"ECOS","9404":"DEM","9302":"GDR","9406":"EPR","6804":"NI","6905":"DEM","7303":"DR","7401":"EPR","7406":"HOR","8801":"LIOT","8803":"LIOT","8103":"EPR","9212":"DEM","7705":"EPR","9205":"EPR","7512":"EPR","9001":"DR","7803":"HOR","7804":"EPR","9201":"GDR","7805":"EPR","7806":"EPR","8404":"RN","7517":"LFI-NFP","8501":"DEM","8503":"EPR","8505":"HOR","7602":"EPR","7903":"EPR","8001":"ECOS","8602":"SOC","8604":"DEM","9210":"EPR","9104":"EPR","6806":"DEM","6709":"HOR","6910":"EPR","6911":"EPR","6912":"DEM","7101":"EPR","7102":"DR","9411":"ECOS","98601":"EPR","6202":"EPR","4903":"DR","7605":"SOC","9409":"SOC","97402":"GDR","7506":"LFI-NFP","7516":"LFI-NFP","0303":"DR","0401":"RN","0102":"DEM","0104":"RN","0201":"RN","0204":"RN","0205":"RN","0301":"GDR","0302":"RN","0801":"NI","0902":"LIOT","1001":"RN","1003":"RN","1102":"RN","1103":"RN","1202":"LFI-NFP","1203":"EPR","1303":"RN","0602":"RN","0605":"UDR","0606":"RN","0608":"DR","1309":"RN","1310":"RN","1315":"RN","1316":"RN","1402":"SOC","1403":"HOR","1312":"RN","1304":"LFI-NFP","1305":"ECOS","1307":"LFI-NFP","2104":"DR","2201":"DEM","2202":"EPR","2204":"LFI-NFP","1603":"RN","1701":"DEM","2504":"RN","2702":"RN","2703":"RN","2704":"NI","2705":"RN","2602":"RN","2603":"ECOS","2701":"RN","2402":"RN","2404":"ECOS","2501":"DEM","3101":"LFI-NFP","3102":"LFI-NFP","3104":"LFI-NFP","3107":"LFI-NFP","3109":"ECOS","3202":"LIOT","2906":"SOC","3001":"RN","3004":"RN","3402":"LFI-NFP","3405":"RN","3408":"LFI-NFP","3310":"EPR","3301":"EPR","3302":"ECOS","3701":"ECOS","3703":"HOR","3802":"ECOS","3805":"ECOS","3806":"RN","3807":"DR","3903":"DR","3504":"LFI-NFP","3508":"SOC","4202":"LFI-NFP","4203":"DEM","4205":"DR","4402":"LFI-NFP","4403":"LFI-NFP","4404":"ECOS","4406":"ECOS","4408":"LFI-NFP","4206":"DR","4102":"RN","4103":"EPR","4901":"HOR","4907":"DEM","5004":"SOC","5101":"HOR","4504":"RN","4505":"EPR","4702":"RN","5502":"RN","5601":"HOR","5201":"RN","5202":"RN","5907":"HOR","5909":"EPR","5911":"SOC","5912":"RN","5914":"HOR","5916":"RN","6002":"RN","6003":"RN","6004":"HOR","5706":"RN","5707":"RN","5708":"RN","6204":"HOR","6209":"RN","6210":"RN","6301":"LFI-NFP","6304":"DEM","6305":"GDR","6206":"NI","6006":"RN","6102":"DR","6603":"RN","6604":"RN","6701":"ECOS","6702":"LFI-NFP","6704":"EPR","6705":"EPR","6706":"DEM","6802":"DEM","6803":"HOR","6404":"SOC","6501":"LFI-NFP","6601":"RN","6602":"RN","6906":"SOC","6914":"LFI-NFP","7001":"RN","7002":"RN","7201":"EPR","6909":"DR","6903":"ECOS","7405":"HOR","09908":"EPR","7509":"ECOS","7510":"LFI-NFP","7203":"DEM","7204":"LFI-NFP","7301":"DEM","7304":"LFI-NFP","9308":"SOC","9309":"LFI-NFP","98801":"EPR","7604":"LFI-NFP","9310":"LFI-NFP","98703":"GDR","97501":"LIOT","97701":"DEM","7609":"HOR","9312":"LFI-NFP","9402":"LFI-NFP","9403":"LFI-NFP","09901":"EPR","09902":"EPR","7702":"HOR","8601":"ECOS","8603":"DEM","9405":"EPR","09905":"EPR","7706":"RN","8701":"LFI-NFP","8702":"SOC","09909":"ECOS","7707":"LFI-NFP","8703":"LFI-NFP","7710":"LFI-NFP","7801":"EPR","8901":"NI","8903":"RN","9101":"LFI-NFP","9505":"LFI-NFP","9508":"LFI-NFP","7808":"ECOS","9102":"RN","9105":"EPR","9509":"LFI-NFP","7812":"EPR","7901":"EPR","9110":"LFI-NFP","97104":"SOC","8004":"RN","8005":"RN","9204":"ECOS","97202":"GDR","8102":"LFI-NFP","9207":"EPR","97301":"GDR","97302":"GDR","09906":"EPR","8202":"RN","8301":"EPR","8302":"RN","9208":"EPR","7513":"EPR","7514":"EPR","8303":"RN","8304":"RN","9211":"LFI-NFP","97404":"GDR","97406":"GDR","7515":"ECOS","8305":"RN","8307":"RN","8308":"RN","9303":"LFI-NFP","97407":"LFI-NFP","97601":"LIOT","7518":"LFI-NFP","7603":"GDR","8402":"RN","7802":"DEM","5102":"EPR","1601":"LFI-NFP","0901":"SOC","7807":"SOC","0604":"RN","0203":"RN","3407":"RN","5903":"NI","5918":"RN","5920":"RN","6203":"RN","7507":"SOC","8306":"RN","98701":"EPR","0402":"UDR","0501":"SOC","0502":"SOC","0702":"UDR","0603":"UDR","0105":"UDR","1101":"RN","1301":"RN","1302":"SOC","1306":"UDR","1308":"RN","1311":"SOC","1313":"RN","1314":"UDR","1401":"LIOT","1703":"SOC","1704":"RN","1803":"HOR","2401":"RN","2403":"RN","2503":"UDR","2601":"SOC","2604":"RN","2101":"SOC","2102":"ECOS","2103":"SOC","2105":"RN","2203":"DR","2301":"UDR","1702":"ECOS","2902":"LFI-NFP","2B02":"DR","3003":"RN","3005":"UDR","3006":"RN","3106":"SOC","3110":"SOC","3404":"RN","3406":"RN","3602":"LIOT","3808":"UDR","3809":"LFI-NFP","3810":"RN","3409":"UDR","3501":"LFI-NFP","3502":"ECOS","3307":"SOC","3312":"LFI-NFP","4201":"SOC","4401":"SOC","4405":"SOC","4409":"HOR","4502":"ECOS","4503":"LIOT","4602":"SOC","4703":"DR","4801":"SOC","5103":"UDR","5605":"ECOS","5703":"HOR","5705":"RN","5802":"RN","5401":"SOC","5402":"SOC","5403":"RN","5406":"RN","5501":"RN","6303":"ECOS","5901":"LFI-NFP","5908":"LFI-NFP","5913":"LIOT","5917":"RN","6001":"RN","6005":"RN","6007":"RN","6103":"DR","6205":"RN","6207":"RN","6208":"RN","6406":"SOC","6708":"RN","6901":"LFI-NFP","6502":"SOC","6703":"SOC","7503":"ECOS","7504":"EPR","6902":"ECOS","6904":"SOC","6907":"LFI-NFP","6908":"RN","6913":"RN","7103":"RN","7104":"UDR","7402":"EPR","7601":"SOC","7606":"RN","7610":"RN","7701":"LFI-NFP","7511":"SOC","7704":"RN","7708":"ECOS","7709":"SOC","7809":"SOC","7810":"EPR","7811":"LIOT","8002":"LFI-NFP","8003":"RN","8201":"UDR","8405":"RN","8502":"HOR","9002":"RN","9103":"ECOS","9107":"LFI-NFP","9108":"LFI-NFP","9109":"ECOS","8802":"RN","8804":"RN","8902":"RN","8401":"LFI-NFP","9407":"DR","9202":"HOR","9209":"DR","9213":"EPR","9305":"LFI-NFP","9504":"HOR","9506":"LFI-NFP","9507":"SOC","97203":"SOC","97403":"RN","9501":"RN","9502":"SOC","9503":"GDR","97602":"RN","98802":"GDR","09903":"EPR","3801":"EPR","7105":"DR","7403":"UDR","4501":"EPR","5105":"LIOT"};
+/* Version neutre : parti du (futur) député de chaque circonscription, à l'intérieur du bloc vainqueur simulé.
+   1. député sortant (groupe à l'Assemblée, datan.fr, 16 nov. 2026) s'il appartient à ce bloc ;
+   2. sinon le candidat le mieux placé de ce bloc au 1er tour 2024, d'après sa nuance (l'union NFP « UG » n'est pas précise) ;
+   3. sinon le parti principal du bloc. NE gagne → NE ; droite (LR, accord) → LR. */
+const SEAT_P={PCF:["Parti communiste (PCF, GDR)","#a10e1f",0], LFI:["LFI et écologistes","#c8253f",.3], PS:["Parti socialiste","#e8457a",1],
+  DVG:["Divers gauche","#f4a3bd",1.3], AUT:["Autres","#9b9c90",2], LIOT:["LIOT","#e0a458",2.5], ENS:["Ensemble (Renaissance, MoDem, UDI)","#f28c18",3],
+  HOR:["Horizons","#f7b267",3.3], LR:["Les Républicains","#0080FF",4], NE:["Nouvelle Énergie","#006BC4",4.5], RN:["Rassemblement national (et UDR)","#03224C",5]};
+const GRP2P={GDR:"PCF","LFI-NFP":"LFI",ECOS:"LFI",SOC:"PS",EPR:"ENS",DEM:"ENS",HOR:"HOR",DR:"LR",RN:"RN",UDR:"RN",LIOT:"LIOT"};
+const NU2P={COM:"PCF",FI:"LFI",ECO:"LFI",VEC:"LFI",EXG:"LFI",DXG:"LFI",SOC:"PS",DVG:"DVG",RDG:"DVG",ENS:"ENS",REN:"ENS",MDM:"ENS",UDI:"ENS",DVC:"ENS",
+  HOR:"HOR",LR:"LR",DVD:"LR",RN:"RN",UXD:"RN",EXD:"RN",DXD:"RN",REG:"AUT",DIV:"AUT",REC:"AUT"};
+const P_OK={EG:["PCF","LFI"],PS:["PS","DVG"],C:["ENS","HOR","LIOT"],D:["LR"],NE:["NE"],ED:["RN"],A:["AUT","LIOT"]};
+const P_DEF={EG:"LFI",PS:"PS",C:"ENS",D:"LR",NE:"NE",ED:"RN",A:"AUT"};
+function seatParty(c, W){
+  const ok=P_OK[W]||[]; let p=GRP2P[GRP[c]];
+  if(p==="PS"){ const r=D.elections.leg24_t2.results[c]||D.elections.leg24_t1.results[c]; const e=r&&r.c.find(x=>x[3]===1); if(e&&e[0]==="DVG") p="DVG"; }
+  if(p && ok.includes(p)) return p;
+  const r=D.elections.leg24_t1.results[c];
+  if(r) for(const x of [...r.c].sort((a,b)=>b[2]-a[2])){ if((x[0]==="UG"||x[0]==="NUP") && (W==="EG"||W==="PS")) break; const q=NU2P[x[0]]; if(q && ok.includes(q) && q!=="LIOT") return q; }
+  return P_DEF[W]||"AUT";
+}
+function partySeats(codes){ const R=project().res, o={};
+  codes.forEach(c=>{ if(!R[c]) return; const p=seatParty(c,shownBloc(c)); o[p]=(o[p]||0)+1; }); return o; }
 function seatCounts(codes){
   const R=project().res;
   /* un siège par circonscription, au bloc affiché sur la carte et dans la fiche */
@@ -1314,15 +1398,19 @@ function projSummary(){
   const total=Object.values(cnt).reduce((a,b)=>a+b,0);
   const colOf=b=>b==="NE"?"#006BC4":bColor(b), nameOf=b=>b==="NE"?"Nouvelle Énergie":BLOC_NAME[b];
   const order=[...BLOCS,"NE"];
-  const bar=order.filter(b=>cnt[b]).map(b=>`<i style="width:${cnt[b]/total*100}%;background:${colOf(b)}" title="${nameOf(b)} : ${cnt[b]}"></i>`).join("");
-  const leg=order.filter(b=>b!=="NE"||cnt.NE).map(b=>`<span><i style="display:inline-block;width:10px;height:10px;border-radius:2px;background:${colOf(b)};margin-right:5px"></i>${nameOf(b)} <b class="num">${cnt[b]||0}</b></span>`).join("");
+  const PS_=S.target==="leg"?partySeats(scope().codes):null, PO=PS_?Object.keys(SEAT_P).sort((a,b)=>SEAT_P[a][2]-SEAT_P[b][2]).filter(p=>PS_[p]):null;
+  const bar=PS_?PO.map(p=>`<i style="width:${PS_[p]/total*100}%;background:${SEAT_P[p][1]}" title="${SEAT_P[p][0]} : ${PS_[p]}"></i>`).join("")
+    : order.filter(b=>cnt[b]).map(b=>`<i style="width:${cnt[b]/total*100}%;background:${colOf(b)}" title="${nameOf(b)} : ${cnt[b]}"></i>`).join("");
+  const leg=PS_?PO.map(p=>`<span><i style="display:inline-block;width:10px;height:10px;border-radius:2px;background:${SEAT_P[p][1]};margin-right:5px"></i>${SEAT_P[p][0]} <b class="num">${PS_[p]}</b></span>`).join("")
+    : order.filter(b=>b!=="NE"||cnt.NE).map(b=>`<span><i style="display:inline-block;width:10px;height:10px;border-radius:2px;background:${colOf(b)};margin-right:5px"></i>${nameOf(b)} <b class="num">${cnt[b]||0}</b></span>`).join("");
   const title = S.target==="leg" ? "Législatives 2027 : sièges estimés" : S.target==="leg1" ? "Législatives 2027 : bloc en tête au 1er tour" : "Présidentielle 2027 : bloc en tête par circonscription";
   const sub = (S.target==="leg" ? (S.view.type==="france" ? `Majorité absolue : 289 sièges sur ${total}.` : `${total} sièges dans la zone affichée.`) : `Nombre de circonscriptions où chaque bloc arriverait en tête au 1er tour.`);
   const hemi = S.target==="leg" && !S.circo;
   return `<div class="card">${hemi?"":`<div class="eyebrow">${esc(sc.name)} · simulation</div><h3>${title}</h3>
   <div class="seatbar">${bar}</div><div class="seatlegend">${leg}</div><p class="note">${sub}</p>`}
+  ${S.target==="leg"?`<p class="note">Sièges par parti : dans chaque circonscription, le bloc vainqueur simulé est attribué au parti du député sortant s'il est de ce bloc (groupe à l'Assemblée, datan.fr), sinon à celui du candidat le mieux placé de ce bloc en 2024, sinon au parti principal du bloc.</p>`:""}
   <div class="warnbox"${hemi?"":' style="margin-top:10px"'}>Estimation mécanique à partir des scrutins passés : ce n'est pas un sondage. Les candidatures, alliances et la campagne 2027 peuvent tout changer.</div>
-  ${S.target==="leg" ? `<p style="margin-top:12px"><button class="btn" id="neBtn" aria-pressed="${S.ne.on}">${S.ne.on ? "Masquer" : "Voir"} les chances de Nouvelle Énergie</button></p>` : ""}</div>`;
+  </div>`;
 }
 /* qualifiés (dans l'ordre du 1er tour) de la configuration affichée par la fiche */
 function T1Q(NM,P){ return NM ? NM.qual : P.qual; }
@@ -1337,12 +1425,12 @@ function projCirco(c){
       const tight = NM ? false : P.margin<0.05;
       /* qualifiés absents du 2nd tour (front républicain) : dits tout de suite, pour qu'un duel après désistement ne passe pas pour une erreur */
       const WD = NM ? NM.qual.filter(b=>!NM.fin.includes(b)) : P.withdrawn;
-      const wdTxt = WD.length ? `<p class="note" style="margin-top:4px"><b>${srt.length===2?"Duel":srt.length===3?"Triangulaire":"Second tour"} après désistement :</b> ${WD.map(b=>BLOC_NAME[b]).join(", ")}, ${WD.length>1?"qualifiés au 1er tour, se retirent":"qualifié(e) au 1er tour, se retire"} (front républicain : l'extrême droite est en tête et ${BLOC_DEF[T1Q(NM,P)[1]]||"la droite"} 2e). Décochez « Front républicain » dans les réglages pour garder ${WD.length>1?"ces candidats":"ce candidat"} au 2nd tour.</p>` : "";
+      const wdTxt = WD.length ? `<p class="note" style="margin-top:4px"><b>${srt.length===2?"Duel":srt.length===3?"Triangulaire":"Second tour"} après désistement :</b> ${WD.map(b=>BLOC_NAME[b]).join(", ")}, ${WD.length>1?"qualifiés au 1er tour, se retirent":"qualifié(e) au 1er tour, se retire"} (front républicain : face à l'extrême droite, pour soutenir ${BLOC_DEF[frontAlly(T1Q(NM,P))]||"le candidat le mieux placé"}). Décochez « Front républicain » dans les réglages pour garder ${WD.length>1?"ces candidats":"ce candidat"} au 2nd tour.</p>` : "";
       t2=`<div class="eyebrow" style="margin-top:12px">Second tour estimé ${tight?'· <span style="color:var(--warn)">très serré</span>':""}</div>${wdTxt}${blocBarsSubset(T2,srt)}
-      ${NM?`<p class="note">${BLOC_NAME[winnerOf(c)]} gagne dans ${pct(mcCirco(c).winP[winnerOf(c)]||0,0)} des ${MC_K} simulations. Scores : configuration la plus fréquente parmi ces victoires (${pct(NM.p,0)} des simulations). Nouvelle Énergie est au second tour dans ${pct(mcCirco(c).pFin.NE||0,0)} des simulations.</p>`:""}
+      ${NM?`<p class="note">${BLOC_NAME[winnerOf(c)]} gagne dans ${pct(mcCirco(c).winP[winnerOf(c)]||0,0)} des ${MC_K} simulations. Scores : configuration la plus fréquente parmi ces victoires (${pct(NM.p,0)} des simulations).</p>`:""}
       `; }
   }
-  const verdict = isFirst() ? `En tête estimé : <b>${BLOC_NAME[P.lead]}</b>` : `Vainqueur estimé : <b>${BLOC_NAME[winnerOf(c)]}</b>${P.margin!=null&&!nePlaying()?` (écart ${pct(P.margin,1)})`:""}`;
+  const verdict = isFirst() ? `En tête estimé : <b>${BLOC_NAME[P.lead]}</b>` : `Vainqueur estimé : <b>${S.target==="leg"?SEAT_P[seatParty(c,winnerOf(c))][0]:BLOC_NAME[winnerOf(c)]}</b>${S.target==="leg"&&!["NE","D"].includes(winnerOf(c))?` (${BLOC_NAME[winnerOf(c)]})`:""}${P.margin!=null&&!nePlaying()?` (écart ${pct(P.margin,1)})`:""}`;
   return `<div class="card"><div class="eyebrow">${esc(D.circos[c].region)} · ${S.target==="pres"?"Présidentielle 2027":S.target==="leg1"?"Législatives 2027 · 1er tour":"Législatives 2027"}</div><h3>${esc(circoName(c))}</h3>
   <p style="margin:8px 0">${verdict}</p>${neLine(c)}<div class="eyebrow" style="margin-top:8px">1er tour estimé (par bloc)</div>${S.target==="leg"||S.target==="leg1" ? firstRoundTable(c,P) : blocBars(P.p,P.base,P.qual)}${t2}</div>`+histCard(c);
 }
@@ -1423,9 +1511,22 @@ function setShown(b,v){
   }
 }
 /* met à jour les curseurs et chiffres affichés sans tout réafficher (sauf le curseur en cours de déplacement) */
+const PARTIS=[["EG","LFI, PCF et écologistes (Mélenchon, Roussel)","EG","#a10e1f"],["PS","Parti socialiste (Glucksmann)","PS","#e8457a"],
+  ["C","Centre : Horizons et Renaissance (Philippe)","C","#f28c18"],["DR","Droite : Nouvelle Énergie et LR (Lisnard)","NE","#006BC4"],
+  ["RN","Rassemblement national (Le Pen)","ED","#03224C"],["AUT","Autres : Zemmour, Dupont-Aignan, Polony, Riner, Arthaud","A","#9b9c90"]];
+/* Version neutre : un curseur par bloc du sondage. Droite = NE + LR (accord LR–NE : candidat commun) ; le calcul reste inchangé. */
+function partiRows(){ const ne=nePlaying(); return PARTIS.map(([p,lab,b,col])=>({p,b:(!ne&&b==="NE")?"D":b,lab,col})); }
+function partiVals(){ const val=shownNat(), o={}; partiRows().forEach(r=>{ o[r.p]=r.b==="NE" ? (val.NE||0)+(val.D||0) : (val[r.b]||0); }); return o; }
+function setParti(p,v){
+  const r=partiRows().find(x=>x.p===p); if(!r) return;
+  if(r.b!=="NE"){ setShown(r.b,v); return; }
+  /* droite : le score commun NE + LR suit le score national de NE (S.ne.share), réparti comme avant */
+  for(let it=0; it<8; it++){ const e=effNat(), cur=(e.NE||0)+(e.D||0); if(Math.abs(v-cur)<1e-4) break;
+    S.ne.share=Math.max(0,Math.min(.6, cur>1e-4 ? S.ne.share*v/cur : S.ne.share+(v-cur))); }
+}
 function syncShown(moving){
-  const val=shownNat(); let tot=0;
-  Object.keys(val).forEach(x=>{ tot+=val[x]; const o=$("#o_"+x), r=$("#nat_"+x); if(o) o.textContent=(val[x]*100).toFixed(1)+" %"; if(r&&x!==moving) r.value=(val[x]*100).toFixed(1); });
+  const val=shownNat(); let tot=0; Object.keys(val).forEach(x=>tot+=val[x]);
+  const pv=partiVals(); Object.keys(pv).forEach(x=>{ const o=$("#o_"+x), r=$("#nat_"+x); if(o) o.textContent=(pv[x]*100).toFixed(1)+" %"; if(r&&x!==moving) r.value=(pv[x]*100).toFixed(1); });
   const ot=$("#o_tot"); if(ot) ot.textContent=(tot*100).toFixed(1)+" %";
   const ns=$("#ne_share"), no=$("#neo_share");
   if(ns && val.NE!=null){ if(moving!=="share") ns.value=(val.NE*100).toFixed(1); if(no) no.textContent=(val.NE*100).toFixed(1)+" %"; }
@@ -1440,12 +1541,14 @@ function projSettings(){
   const wl={leg17_t1:"Législatives 2017 (T1)",leg22_t1:"Législatives 2022 (T1)",eu24:"Européennes 2024",leg24_t1:"Législatives 2024 (T1)"};
   const tsum=BLOCS.reduce((s,b)=>s+S.nat[b],0);
   const ne=nePlaying(), val=ne?effNat():Object.fromEntries(BLOCS.map(b=>[b,S.nat[b]/tsum]));
-  const rows=ne?["EG","PS","C","D","NE","ED","A"]:BLOCS;
+  const rows=ne?["EG","PS","C","D","NE","ED","A"]:BLOCS, PR=partiRows(), PV=partiVals();
   return `<div class="card"><div class="eyebrow">Hypothèses</div><h3>Rapport de force national en 2027</h3>
-  <p class="note">Score national de chaque bloc (1er tour). Par défaut : le dernier sondage avec David Lisnard et Édouard Philippe, sans Retailleau ni Attal (Elabe pour BFMTV et La Tribune Dimanche, 11 déc. 2026, via sondage.projetlisnard.fr), candidats rattachés à leur bloc. Mettez ici les chiffres des sondages de votre choix ; l'écart est appliqué proportionnellement à chaque circonscription. Quand vous bougez un bloc, la différence est prise (ou rendue) à parts égales à ses deux voisins politiques (pour « Autres » : les deux blocs les plus proches en score), et le total reste à 100 %.</p>
+  <p class="note">Score national de chaque bloc au 1er tour, tel que testé dans les sondages. Par défaut : le dernier sondage avec David Lisnard et Édouard Philippe, sans Retailleau ni Attal (Elabe pour BFMTV et La Tribune Dimanche, 11 déc. 2026, via sondage.projetlisnard.fr). Les candidats sont rattachés à leur bloc ; la droite réunit Nouvelle Énergie et LR (accord national : un seul candidat). Mettez ici les chiffres des sondages de votre choix ; l'écart est appliqué proportionnellement à chaque circonscription. Quand vous bougez un bloc, la différence est prise (ou rendue) à parts égales à ses deux voisins politiques (pour « Autres » : les deux blocs les plus proches en score), et le total reste à 100 %.</p>
   ${ne?`<p class="note">Avec Nouvelle Énergie : NE a sa propre ligne, et les autres blocs sont affichés <b>après déduction</b> de sa part, tels que la simulation les utilise. NE remplace la part Lisnard de la droite${NE_LRP>0?` ; la droite garde la part Retailleau là où LR est candidat${S.ne.accord?" (ici nulle part : accord LR–NE, NE reprend 70 % de ses voix)":""}`:" (le sondage retenu n'a pas de candidat LR)"} ; si son score dépasse cette part, l'écart est pris au centre et à l'extrême droite, proportionnellement. ${S.ne.pw&&S.ne.pwFirst?`Les scores incluent la prime au vainqueur de la présidentielle (+${PW_PTS*100} points pour ${BLOC_DEF[S.ne.pw]}). `:""}Quand vous bougez NE, sa part est reprise ou rendue de la même façon ; quand vous bougez un autre bloc, l'écart est pris à ses deux voisins, jamais à NE. Le tout fait 100 %.</p>`:""}
-  <div class="sliders">${rows.map(b=>{ const isNE=b==="NE", col=isNE?"#006BC4":bColor(b), v=val[b]*100, off=b==="D"&&ne&&dOff();
-    return `<div class="srow"><label for="nat_${b}"><i style="display:inline-block;width:9px;height:9px;border-radius:2px;background:${col};margin-right:5px"></i>${BLOC_NAME[b]}</label><input type="range" id="nat_${b}" min="0" max="${isNE?60:55}" step="0.1" value="${v.toFixed(1)}"${off?" disabled":""}><output class="num" id="o_${b}">${v.toFixed(1)} %</output></div>`; }).join("")}</div>
+  <div class="sliders">${PR.map(({p,b,lab,col})=>{ const isNE=b==="NE", v=PV[p]*100, off=b==="D"&&ne&&dOff();
+    return `<div class="srow"><label for="nat_${p}"><i style="display:inline-block;width:9px;height:9px;border-radius:2px;background:${col};margin-right:5px"></i>${lab}</label><input type="range" id="nat_${p}" min="0" max="${isNE?60:55}" step="0.1" value="${v.toFixed(1)}"${off?" disabled":""}><output class="num" id="o_${p}">${v.toFixed(1)} %</output></div>`; }).join("")}</div>
+  ${ne?`<p class="note">Accord national LR–NE (hypothèse retenue) : un seul candidat à droite, LR là où il a eu un député élu ou un candidat au 2nd tour en 2024, Nouvelle Énergie ailleurs.</p>`:""}
+
   <p class="note">Total : <b class="num" id="o_tot">${(rows.reduce((s,b)=>s+val[b],0)*100).toFixed(1)} %</b>. <button class="btn" id="resetNat">Revenir aux valeurs de base</button></p>
   ${ne?`<p class="note">Sondages avant l'arrivée de NE (ramenés à 100 %) : ${BLOCS.map(b=>`${BLOC_NAME[b]} ${pct(S.nat[b]/tsum)}`).join(" · ")}.</p>`:""}
   <details ${fold("poids")}><summary>Poids des scrutins de référence</summary><div class="sliders">${PROJ_ELS.map(el=>`<div class="srow"><label for="w_${el}">${wl[el]}</label><input type="range" id="w_${el}" min="0" max="1" step="0.05" value="${S.weights[el]}"><output class="num">${wRound()[el]}</output></div>`).join("")}</div>
@@ -1455,7 +1558,7 @@ function projSettings(){
   <div class="srow"><label for="bast">Protection des bastions</label><input type="range" id="bast" min="0" max="1" step="0.05" value="${S.bast}"><output class="num">${Math.round(S.bast*100)} %</output></div></div>
   <p class="note">Protection des bastions : là où un bloc fait plus que sa moyenne nationale, le recalage sur le sondage est amorti (jusqu'à ce pourcentage à partir de deux fois la moyenne). Le score national reste celui du sondage : l'écart est reporté sur les autres circonscriptions.</p>
   <p class="note">Histoire électorale : les législatives 2007 et 2012 (non affichées) servent de couleur politique d'avant 2017. Là où le centre recule, la moitié des voix qu'il perd revient au camp qui dominait la circonscription avant 2017 ; ses électeurs se reportent un peu plus vers ce camp au 2nd tour ; un camp qui gagne la circonscription depuis 2007 y est mieux protégé, et l'incertitude est plus large là où le vainqueur a souvent changé.</p>
-  <p><label><input type="checkbox" id="front" ${S.front?"checked":""}> Front républicain : si le RN arrive en tête (triangulaire ou quadrangulaire), la gauche appelle à faire barrage. Si la droite est 2e, les autres qualifiés de gauche se retirent pour la soutenir ; si la gauche ou le centre est 2e, la droite ne se retire pas</label></p>
+  <p><label><input type="checkbox" id="front" ${S.front?"checked":""}> Front républicain : si le RN arrive 1er ou 2e (triangulaire ou quadrangulaire), la gauche appelle à faire barrage. Si la droite est 1re ou 2e, les autres qualifiés de gauche et du centre se retirent pour la soutenir face au RN ; si la gauche ou le centre est 1er ou 2e face au RN, les autres qualifiés de gauche et du centre se retirent aussi, mais la droite ne se retire pas</label></p>
   <p class="note"><b>Comment lire ce tableau.</b> Chaque case se lit seule : c'est la part des électeurs du bloc en ligne, une fois éliminé, qui votent pour le candidat du bloc en colonne <i>s'il est au 2nd tour</i>. Une ligne ne s'additionne donc pas : au 2nd tour, seules les cases des deux (ou trois) finalistes servent, et le reste des électeurs s'abstient. Exemple : électeurs LFI, PCF et écologistes dans un duel Centre – Extrême droite : ${Math.round((S.transfer.EG.C||0)*100)} % pour le centre, ${Math.round((S.transfer.EG.ED||0)*100)} % pour l'extrême droite, ${100-Math.round((S.transfer.EG.C||0)*100)-Math.round((S.transfer.EG.ED||0)*100)} % d'abstention. Si les finalistes dépassent ensemble 90 %, leurs parts sont réduites à 90 % au total. Nouvelle Énergie reçoit et donne les mêmes reports que la droite.</p>
   <div class="matrix"><table><thead><tr><th></th>${BLOCS.map(b=>`<th>→ ${BLOC_NAME[b]}</th>`).join("")}</tr></thead><tbody>
   ${BLOCS.map(f=>`<tr><th style="text-align:left">${BLOC_NAME[f]}</th>${BLOCS.map(t=>f===t?"<td>—</td>":`<td><input type="number" min="0" max="100" step="5" id="tr_${f}_${t}" data-f="${f}" data-t="${t}" value="${Math.round((S.transfer[f][t]||0)*100)}"></td>`).join("")}</tr>`).join("")}
@@ -1469,6 +1572,7 @@ document.addEventListener("toggle",ev=>{ const d=ev.target; if(d.dataset && d.da
 let redrawT=null;
 function redraw(){ clearTimeout(redrawT); redrawT=setTimeout(()=>{ const y=window.scrollY; render(); window.scrollTo(0,y); }, 60); }
 function bindProj(){
+  const ds=$("#duelSel"); if(ds) ds.onchange=()=>{ S.duel=ds.value; redraw(); };
   const nb=$("#neBtn"); if(nb) nb.onclick=()=>{ S.ne.on=!S.ne.on; render(); };
   document.querySelectorAll("[data-nev]").forEach(b=> b.onclick=()=>{ S.ne.view=b.dataset.nev; render(); });
   const na=$("#neAccord"); if(na) na.onchange=()=>{ S.ne.accord=na.checked; if(S.ne.accord&&S.ne.pw==="D") S.ne.pw=""; redraw(); };
@@ -1486,7 +1590,7 @@ function bindProj(){
   });
   /* score de NE : même valeur que la ligne NE du rapport de force (part prise aux autres blocs) */
   const nsh=$("#ne_share"); if(nsh) nsh.oninput=()=>{ setShown("NE",+nsh.value/100); syncShown("share"); redraw(); };
-  [...BLOCS,"NE"].forEach(b=>{ const i=$("#nat_"+b); if(i) i.oninput=()=>{ setShown(b,+i.value/100); syncShown(b); redraw(); }; });
+  PARTIS.forEach(([p])=>{ const i=$("#nat_"+p); if(i) i.oninput=()=>{ setParti(p,+i.value/100); syncShown(p); redraw(); }; });
   const r=$("#resetNat"); if(r) r.onclick=()=>{ S.nat=null; S.ne.share=DEF.ne.share; projCache=null; render(); };
   /* poids des scrutins : toujours 100 % au total ; l'écart est réparti sur les autres scrutins au prorata de leur poids
      (à parts égales s'ils sont tous à 0) */
@@ -1541,6 +1645,7 @@ function stateHash(){
   for(const f in S.transfer) for(const k in S.transfer[f])
     if(r0(S.transfer[f][k])!==r0(DEF.transfer[f][k]||0)) t.push(`t${f}x${k}x${r0(S.transfer[f][k])}`.toLowerCase());
   const N=S.ne, ND=DEF.ne;
+  if(S.duel && S.duel!=="none") t.push("du"+S.duel);
   if(N.on!==ND.on) t.push("ne");
   if(N.view!==ND.view) t.push("nev"+N.view);
   if(N.accord) t.push("nea");
@@ -1556,7 +1661,7 @@ function applyHash(h){
   /* repartir des valeurs par défaut, pour qu'un lien redonne exactement la vue partagée */
   const d=JSON.parse(JSON.stringify(DEF));
   Object.assign(S,{mode:"res", el:d.el, target:d.target, weights:d.weights, part:d.part, bast:d.bast, front:true, transfer:d.transfer,
-    ne:d.ne, nat:null, circo:null, view:{type:"france"}});
+    ne:d.ne, nat:null, circo:null, view:{type:"france"}, duel:"none", ru:null});
   projCache=null; neCache=null;
   let nat=null, m;
   const num = x => { const n=+x; return isFinite(n) ? n : null; };
@@ -1568,6 +1673,7 @@ function applyHash(h){
     else if(k==="nofront") S.front=false;
     else if(k==="ne") S.ne.on=true;
     else if(k==="nea") S.ne.accord=true;
+    else if((m=k.match(/^du([a-z]+)$/)) && DUELS[m[1]]) S.duel=m[1];
     else if(k==="newin"){ S.ne.win=true; S.ne.pres2=true; S.ne.pw="NE"; S.ne.pwFirst=true; }
     else if(k==="nep2") S.ne.pres2=true;
     else if(m=k.match(/^nek(\d+)$/)) S.ne.k=Math.min(1,+m[1]/100);
@@ -1643,11 +1749,10 @@ $("#footer").innerHTML=`Sources : ministère de l'Intérieur via data.gouv.fr �
 /* contrôle : sans réglage, NE doit être exactement au score par défaut (18 %) dans le rapport de force simulé */
 (function(){ const keep=JSON.stringify({nat:S.nat,ne:S.ne,target:S.target}); try{
   const d=JSON.parse(JSON.stringify(DEF)); S.nat=null; S.ne=d.ne; S.target="leg"; projCache=null;
-  const ne=effNat().NE; if(Math.abs(ne-DEF.ne.share)>5e-4) console.error("Contrôle NE : score par défaut "+(ne*100).toFixed(1)+" % au lieu de "+(DEF.ne.share*100)+" %");
+  const ne=effNat().NE+(S.ne.accord?effNat().D:0); if(Math.abs(ne-DEF.ne.share)>5e-4) console.error("Contrôle NE : score par défaut "+(ne*100).toFixed(1)+" % au lieu de "+(DEF.ne.share*100)+" %");
 } finally { const k=JSON.parse(keep); S.nat=k.nat; S.ne=k.ne; S.target=k.target; projCache=null; effCache=null; preCache=null; } })();
 applyHash(location.hash);
 render();
-loadAdherents().then(()=>{ neCache=null; render(); });
 })();
 </script>
 <script>
