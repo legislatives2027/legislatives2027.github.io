@@ -372,7 +372,7 @@ const S = { mode:"res", el:"leg24_t2", color:"lead", view:{type:"france"}, circo
   nat:null, part:.667, front:true, bast:1, duel:"none", ru:null,
   /* Nouvelle Énergie (hypothèses modifiables) : share = score national au 1er tour, sd = incertitude locale,
      k = part des voix restantes reportée sur NE au 2nd tour, win = NE gagne la présidentielle (prime aux législatives) */
-  ne:{on:false, view:"q", accord:true, all:true, share:.18, sd:.03, k:.35, win:false, pres2:false, pw:"", pwFirst:true},
+  ne:{on:false, view:"q", accord:true, all:true, share:.185, sd:.03, k:.35, win:false, pres2:false, pw:"", pwFirst:true},
   transfer:(()=>{ const T={}; const oldG={C:.35,D:.30,ED:.06,A:.30}, toG={C:.35,D:.10,ED:.05,A:.25};
     for(const f of LEFT){ T[f]={C:oldG.C,D:oldG.D,ED:oldG.ED,A:oldG.A}; LEFT.forEach(t=>{ if(t!==f) T[f][t]=.5; }); }
     T.C={D:.60,ED:.15,A:.30}; T.D={C:.40,ED:.40,A:.30}; T.ED={C:.10,D:.50,A:.30}; T.A={C:.15,D:.25,ED:.25};
@@ -383,12 +383,12 @@ const S = { mode:"res", el:"leg24_t2", color:"lead", view:{type:"france"}, circo
 
 /* Rapport de force national de départ (1er tour, 2027) : sondages uniquement (POLL_W = 1).
    Choix de l'utilisateur : le dernier scénario avec David Lisnard et Édouard Philippe, sans Retailleau ni Attal.
-   Elabe pour BFMTV et La Tribune Dimanche, terrain achevé le 11 déc. 2026, configuration 2 (Glucksmann / Philippe + Lisnard),
-   source : sondage.projetlisnard.fr (polls.json, consulté le 16 déc. 2026). Scores : Arthaud 1,5 ; Roussel 2 ; Mélenchon 18,5 ;
-   Glucksmann 13 ; Philippe 9,5 ; Lisnard 18 ; Dupont-Aignan 3 ; Le Pen 31 ; Zemmour 3,5.
+   Ifop-Fiducial pour LCI, Le Figaro et Sud Radio, terrain achevé le 16 déc. 2026, hypothèse « Philippe + Lisnard »,
+   source : sondage.projetlisnard.fr (polls.json, consulté le 21 déc. 2026). Scores : Mélenchon 20 ; Roussel 2,5 ;
+   Glucksmann 12 ; Philippe 8 ; Villepin 2 ; Lisnard 18,5 ; Dupont-Aignan 1 ; Le Pen 33 ; Zemmour 3 (Arthaud non testée).
    gauche radicale = Mélenchon, Roussel ; PS = Glucksmann ; centre = Philippe ; droite = Lisnard (NE, pas de candidat LR) ;
-   extrême droite = Le Pen (RN seul, choix de l'utilisateur) ; autres = Zemmour, Dupont-Aignan, Arthaud (et Polony, Riner s'ils sont testés). */
-const POLL_NAT = {EG:.205, PS:.13, C:.095, D:.18, ED:.31, A:.08};
+   extrême droite = Le Pen (RN seul, choix de l'utilisateur) ; autres = Zemmour, Dupont-Aignan, Villepin, Arthaud (et Polony, Riner s'ils sont testés). */
+const POLL_NAT = {EG:.225, PS:.12, C:.08, D:.185, ED:.33, A:.06};
 const POLL_W = 1;
 /* « Autres » est d'habitude une poussière de petits candidats : il ne se qualifie pas. Mais là où un seul candidat classé
    divers ou régionaliste a fait au moins 10 % des exprimés aux législatives 2024 (Corse, Morbihan 4, outre-mer…),
@@ -854,7 +854,7 @@ function neCard(){
   </div>
   ${S.ne.pres2&&!S.ne.win?`<p class="note">NE au 2nd tour de la présidentielle : son score aux législatives est majoré de ${NE_PRIME2*100} %.</p>`:""}
   ${S.ne.pw?`<p class="note">Prime au vainqueur : ${S.ne.pwFirst?`+${PW_PTS*100} points au 1er tour des législatives pour ${BLOC_DEF[S.ne.pw]}, comme le camp d'Emmanuel Macron en 2017 (24,0 % à la présidentielle, 32,3 % aux législatives). Ces points sont pris aux autres blocs, proportionnellement.`:"aucune pour un(e) président(e) réélu(e) (en 2022, le camp présidentiel a perdu 2 points entre la présidentielle et les législatives)."}</p>`:""}
-  <p class="note">Repères : David Lisnard à 14,8 % en moyenne dans les sondages présidentiels des 30 derniers jours (sondage.projetlisnard.fr, 16 déc. 2026) ; par défaut 18 %, son score dans le dernier scénario avec Philippe mais sans Retailleau ni Attal (Elabe, 11 déc. 2026). Adhérents retenus : ${fmt(NE_ADH)}${NE_ADH_DATE?` (compteur public, mis à jour le ${new Date(NE_ADH_DATE).toLocaleDateString("fr-FR")})`:" (valeur de repli)"}.</p>
+  <p class="note">Repères : David Lisnard à 16,8 % en moyenne dans les sondages présidentiels des 30 derniers jours (sondage.projetlisnard.fr, 21 déc. 2026) ; par défaut 18,5 %, son score dans le dernier scénario avec Philippe mais sans Retailleau ni Attal (Ifop, 16 déc. 2026). Adhérents retenus : ${fmt(NE_ADH)}${NE_ADH_DATE?` (compteur public, mis à jour le ${new Date(NE_ADH_DATE).toLocaleDateString("fr-FR")})`:" (valeur de repli)"}.</p>
   <p class="note">Estimation mécanique, pas un sondage : Nouvelle Énergie n'a pas de candidat déclaré partout, et le score dépend de la campagne et des alliances.</p></div>`;
 }
 
@@ -1543,7 +1543,7 @@ function projSettings(){
   const ne=nePlaying(), val=ne?effNat():Object.fromEntries(BLOCS.map(b=>[b,S.nat[b]/tsum]));
   const rows=ne?["EG","PS","C","D","NE","ED","A"]:BLOCS, PR=partiRows(), PV=partiVals();
   return `<div class="card"><div class="eyebrow">Hypothèses</div><h3>Rapport de force national en 2027</h3>
-  <p class="note">Score national de chaque bloc au 1er tour, tel que testé dans les sondages. Par défaut : le dernier sondage avec David Lisnard et Édouard Philippe, sans Retailleau ni Attal (Elabe pour BFMTV et La Tribune Dimanche, 11 déc. 2026, via sondage.projetlisnard.fr). Les candidats sont rattachés à leur bloc ; la droite réunit Nouvelle Énergie et LR (accord national : un seul candidat). Mettez ici les chiffres des sondages de votre choix ; l'écart est appliqué proportionnellement à chaque circonscription. Quand vous bougez un bloc, la différence est prise (ou rendue) à parts égales à ses deux voisins politiques (pour « Autres » : les deux blocs les plus proches en score), et le total reste à 100 %.</p>
+  <p class="note">Score national de chaque bloc au 1er tour, tel que testé dans les sondages. Par défaut : le dernier sondage avec David Lisnard et Édouard Philippe, sans Retailleau ni Attal (Ifop-Fiducial pour LCI, Le Figaro et Sud Radio, 16 déc. 2026, via sondage.projetlisnard.fr). Les candidats sont rattachés à leur bloc ; la droite réunit Nouvelle Énergie et LR (accord national : un seul candidat). Mettez ici les chiffres des sondages de votre choix ; l'écart est appliqué proportionnellement à chaque circonscription. Quand vous bougez un bloc, la différence est prise (ou rendue) à parts égales à ses deux voisins politiques (pour « Autres » : les deux blocs les plus proches en score), et le total reste à 100 %.</p>
   ${ne?`<p class="note">Avec Nouvelle Énergie : NE a sa propre ligne, et les autres blocs sont affichés <b>après déduction</b> de sa part, tels que la simulation les utilise. NE remplace la part Lisnard de la droite${NE_LRP>0?` ; la droite garde la part Retailleau là où LR est candidat${S.ne.accord?" (ici nulle part : accord LR–NE, NE reprend 70 % de ses voix)":""}`:" (le sondage retenu n'a pas de candidat LR)"} ; si son score dépasse cette part, l'écart est pris au centre et à l'extrême droite, proportionnellement. ${S.ne.pw&&S.ne.pwFirst?`Les scores incluent la prime au vainqueur de la présidentielle (+${PW_PTS*100} points pour ${BLOC_DEF[S.ne.pw]}). `:""}Quand vous bougez NE, sa part est reprise ou rendue de la même façon ; quand vous bougez un autre bloc, l'écart est pris à ses deux voisins, jamais à NE. Le tout fait 100 %.</p>`:""}
   <div class="sliders">${PR.map(({p,b,lab,col})=>{ const isNE=b==="NE", v=PV[p]*100, off=b==="D"&&ne&&dOff();
     return `<div class="srow"><label for="nat_${p}"><i style="display:inline-block;width:9px;height:9px;border-radius:2px;background:${col};margin-right:5px"></i>${lab}</label><input type="range" id="nat_${p}" min="0" max="${isNE?60:55}" step="0.1" value="${v.toFixed(1)}"${off?" disabled":""}><output class="num" id="o_${p}">${v.toFixed(1)} %</output></div>`; }).join("")}</div>
@@ -1746,7 +1746,7 @@ $("#search").onchange=e=>{ const v=e.target.value.trim().toLowerCase(); if(!v) r
 const src=D.sources;
 $("#footer").innerHTML=`Sources : ministère de l'Intérieur via data.gouv.fr — <a href="${src.leg17_t1}" target="_blank" rel="noopener">législatives 2017</a>, <a href="${src.leg22_t1}" target="_blank" rel="noopener">législatives 2022</a>, <a href="${src.eu24}" target="_blank" rel="noopener">européennes 2024</a>, <a href="${src.leg24_t1}" target="_blank" rel="noopener">législatives 2024</a> ; contours : <a href="${src.geo}" target="_blank" rel="noopener">J. Desboeufs</a>. Blocs : regroupement des nuances officielles (gauche : EXG, PCF, LFI, PS, écologistes, DVG, NFP/NUPES ; centre : Ensemble, Horizons, MoDem, UDI, DVC ; droite : LR, DVD, souverainistes ; extrême droite : RN, UDR, alliés, Reconquête, EXD ; autres : divers, régionalistes).`;
 
-/* contrôle : sans réglage, NE doit être exactement au score par défaut (18 %) dans le rapport de force simulé */
+/* contrôle : sans réglage, NE doit être exactement au score par défaut (18,5 %) dans le rapport de force simulé */
 (function(){ const keep=JSON.stringify({nat:S.nat,ne:S.ne,target:S.target}); try{
   const d=JSON.parse(JSON.stringify(DEF)); S.nat=null; S.ne=d.ne; S.target="leg"; projCache=null;
   const ne=effNat().NE+(S.ne.accord?effNat().D:0); if(Math.abs(ne-DEF.ne.share)>5e-4) console.error("Contrôle NE : score par défaut "+(ne*100).toFixed(1)+" % au lieu de "+(DEF.ne.share*100)+" %");
